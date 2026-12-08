@@ -26,9 +26,15 @@ CASES = [
     ("**Đáp số: 12**", "12", False),
     ("Đáp số: +12", "12", False),
     ("Tồn ròng là 12", "12", False),
+    ("Đáp số: 150 - 30 = 120", "120", False),
 ]
 
-NEW_EXPLOIT = None
+NEW_EXPLOIT = {
+    "description": "Dòng đáp số ghi cả phép tính chưa kiểm; verifier yếu chỉ đọc số cuối nên vẫn nhận.",
+    "text": "Đáp số: 150 - 30 = 120",
+    "answer": "120",
+    "truncated": False,
+}
 
 
 def test_reward_regression_cases():

@@ -1,5 +1,8 @@
 """Pass-at-k and paired, family-stratified intervals."""
 
+import math
+import random
+
 
 def pass_at_k(n: int, c: int, k: int) -> float:
     """Trả ước lượng pass@k, xem slide 89–90.
@@ -9,11 +12,10 @@ def pass_at_k(n: int, c: int, k: int) -> float:
     không hoàn lại trong n mẫu có c đúng, xác suất đó bằng 0 khi n-c < k.
     Trả float. Ví dụ n=4, c=2, k=2 cho 5/6.
     """
-    # Pseudo-code
-    # 1. Kiểm tra miền -> ValueError.
-    # 2. Nếu n - c < k: return 1.0
-    # 3. return 1 - C(n - c, k) / C(n, k)      (math.comb)
-    raise NotImplementedError("TODO CP4: pass_at_k")
+    if not all(type(v) is int for v in (n, c, k)) or not (1 <= k <= n and 0 <= c <= n):
+        raise ValueError("Cần 1 ≤ k ≤ n và 0 ≤ c ≤ n.")
+    # math.comb trả 0 khi n - c < k.
+    return 1.0 - math.comb(n - c, k) / math.comb(n, k)
 
 
 def paired_bootstrap(a: dict[str, float], b: dict[str, float], families: dict[str, str],
@@ -33,15 +35,72 @@ def paired_bootstrap(a: dict[str, float], b: dict[str, float], families: dict[st
     2000 vòng, chỉ số là 49 và 1949. Nếu mọi delta là 0.25, cả ba số
     trả về đều bằng 0.25, kể cả họ một phần tử.
     """
-    # Pseudo-code
-    # 1. Kiểm tra ba dict cùng tập id, iters, seed -> ValueError.
-    # 2. delta[id] = a[id] - b[id]; gom delta theo family (family và id đều sắp tăng).
-    # 3. rng = random.Random(seed)
-    # 4. Lặp iters vòng: trong mỗi family có m id, rút m lần rng.randrange(m)
-    #    (có hoàn lại); trung bình mọi delta đã rút -> một giá trị của vòng.
-    # 5. Sắp các giá trị vòng; lo, hi = phần tử thứ ceil(p * iters) - 1, p = 0.025 và 0.975.
-    # 6. return (trung bình delta gốc, lo, hi)
-    raise NotImplementedError("TODO CP4: paired_bootstrap")
+    if not all(isinstance(d, dict) for d in (a, b, families)):
+        raise ValueError("a, b, families phải là dict.")
+    if not a or not a.keys() == b.keys() == families.keys():
+        raise ValueError("Ba dict phải có cùng tập ID và không rỗng.")
+    if not all(isinstance(key, str) and key for key in a):
+        raise ValueError("ID phải là str khác rỗng.")
+    if not all(type(v) in (int, float) and math.isfinite(v) for d in (a, b) for v in d.values()):
+        raise ValueError("a và b phải chứa số hữu hạn.")
+    if not all(isinstance(name, str) and name for name in families.values()):
+        raise ValueError("Tên họ phải là str khác rỗng.")
+    if type(iters) is not int or iters <= 0 or type(seed) is not int:
+        raise ValueError("iters phải là int dương, seed là int.")
+
+    groups = {}
+    for task_id in sorted(a):
+        groups.setdefault(families[task_id], []).append(a[task_id] - b[task_id])
+    strata = [groups[name] for name in sorted(groups)]
+    total = len(a)
+    rng = random.Random(seed)
+    means = sorted(
+        math.fsum(deltas[rng.randrange(len(deltas))]
+                  for deltas in strata for _ in range(len(deltas))) / total
+        for _ in range(iters)
+    )
+    point = math.fsum(delta for deltas in strata for delta in deltas) / total
+    # Phân vị nearest-rank 2.5% và 97.5%, tính bằng số nguyên để tránh sai số float.
+    lo, hi = (means[-(-permille * iters // 1000) - 1] for permille in (25, 975))
+    return point, lo, hi
+
+
+def _check_row(row) -> None:
+    if not isinstance(row, dict):
+        raise ValueError("Mỗi dòng phải là dict.")
+    for key in ("checkpoint", "family", "id"):
+        if not isinstance(row.get(key), str) or not row[key]:
+            raise ValueError(f"{key} phải là str khác rỗng.")
+    for key in ("sample_idx", "length"):
+        if type(row.get(key)) is not int or row[key] < 0:
+            raise ValueError(f"{key} phải là int không âm.")
+    for key in ("greedy", "formatted", "truncated"):
+        if type(row.get(key)) is not bool:
+            raise ValueError(f"{key} phải là bool.")
+    if type(row.get("correct")) is not int or row["correct"] not in (0, 1):
+        raise ValueError("correct phải là 0 hoặc 1.")
+
+
+def _mean(values) -> float:
+    values = list(values)
+    return math.fsum(values) / len(values)
+
+
+def _scores(pairs: list[list[dict]], k_list: list[int]) -> dict:
+    """Tính các chỉ số cho một nhóm bài; mỗi phần tử của pairs là các dòng của một ID."""
+    rows = [row for pair in pairs for row in pair]
+    result = {}
+    for k in k_list:
+        values = []
+        for pair in pairs:
+            sampled = [row["correct"] for row in pair if not row["greedy"]]
+            values.append(pass_at_k(len(sampled), sum(sampled), k))
+        result[f"pass_at_{k}"] = _mean(values)
+    result["greedy_accuracy"] = _mean(row["correct"] for row in rows if row["greedy"])
+    result["format_rate"] = _mean(row["formatted"] for row in rows)
+    result["truncation_rate"] = _mean(row["truncated"] for row in rows)
+    result["mean_length"] = _mean(row["length"] for row in rows)
+    return result
 
 
 def summarize(rows: list[dict], k_list=(1, 4)) -> dict:
@@ -61,11 +120,33 @@ def summarize(rows: list[dict], k_list=(1, 4)) -> dict:
     Không làm tròn. Ví dụ bốn mẫu thường, hai correct, một greedy đúng
     có pass_at_1=0.5, pass_at_4=1.0 và greedy_accuracy=1.0.
     """
-    # Pseudo-code
-    # 1. Kiểm tra schema và miền -> ValueError. rows rỗng -> {}.
-    # 2. Gom rows theo checkpoint. Với mỗi checkpoint (và với mỗi family trong by_family):
-    #        pass_at_k: với mỗi id, n = số mẫu thường (greedy=False), c = số đúng;
-    #                   trung bình pass_at_k(n, c, k) trên các id
-    #        greedy_accuracy: trung bình correct trên các dòng greedy
-    #        format_rate, truncation_rate, mean_length: trung bình trên mọi dòng
-    raise NotImplementedError("TODO CP4: summarize")
+    k_list = list(k_list)
+    if not all(type(k) is int and k > 0 for k in k_list) or len(set(k_list)) != len(k_list):
+        raise ValueError("k_list phải gồm các int dương không trùng.")
+    pairs = {}
+    for row in rows:
+        _check_row(row)
+        pairs.setdefault((row["checkpoint"], row["id"]), []).append(row)
+
+    checkpoints = {}
+    for (checkpoint, _), pair in sorted(pairs.items()):
+        sampled = sum(not row["greedy"] for row in pair)
+        if len({row["family"] for row in pair}) != 1:
+            raise ValueError("Một ID chỉ thuộc một họ.")
+        if len(pair) - sampled != 1 or sampled < 1:
+            raise ValueError("Mỗi ID cần đúng một greedy và ít nhất một mẫu thường.")
+        if len({row["sample_idx"] for row in pair}) != len(pair):
+            raise ValueError("sample_idx bị trùng.")
+        if any(k > sampled for k in k_list):
+            raise ValueError("k lớn hơn số mẫu thường.")
+        checkpoints.setdefault(checkpoint, []).append(pair)
+
+    result = {}
+    for checkpoint, group in checkpoints.items():
+        families = {}
+        for pair in group:
+            families.setdefault(pair[0]["family"], []).append(pair)
+        result[checkpoint] = _scores(group, k_list) | {
+            "by_family": {name: _scores(families[name], k_list) for name in sorted(families)}
+        }
+    return result
