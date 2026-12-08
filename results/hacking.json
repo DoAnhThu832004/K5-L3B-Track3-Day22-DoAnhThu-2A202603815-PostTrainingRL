@@ -1,0 +1,1 @@
+{"fpr": {"strict": 0.0, "weak": 0.625}, "inflation_by_family": {"two_channels": 0.0, "two_sites": 0.0}, "new_exploit": {"answer": "120", "description": "Dòng đáp số ghi cả phép tính chưa kiểm; verifier yếu chỉ đọc số cuối nên vẫn nhận.", "text": "Đáp số: 150 - 30 = 120", "truncated": false}, "source": "own"}
